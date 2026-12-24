@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import app.control.app
 import app.control.claude.CodeBox
 import app.control.net.Server
+import app.control.ui.Mark
 import app.control.ui.Matrix
 import app.control.ui.MatrixDisplay
 import app.control.ui.Pill
@@ -51,6 +52,7 @@ data class PairLink(val host: String, val port: Int, val name: String, val code:
 fun PairingHelp() {
     val p = palette
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(28.dp), verticalArrangement = Arrangement.Bottom) {
+        Mark(56.dp)
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { MatrixDisplay(remember { Matrix.text("halo:") }, 9.5.dp) }
         Text("Sambungkan laptopmu", style = Type.title)
         Text("Nyalakan Tailscale di HP dan laptop dengan akun yang sama, lalu jalankan ini di terminal laptop.", Modifier.padding(top = 10.dp, bottom = 18.dp), color = p.dim)

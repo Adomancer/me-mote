@@ -1,12 +1,12 @@
 <div align="center">
 
+<img src=".github/banner.png" width="100%" alt="me-mote logo, a pointer with a loose dot, next to the Remote page of the app on a phone">
+
 # me-mote
 
 Control a Hyprland laptop from an Android phone: see and touch its screen, use the phone as a trackpad from bed, open a terminal, or answer Claude Code while you are out.
 
 [Features](#features) · [How it works](#how-it-works) · [Install](#install) · [Commands](#commands) · [Security](#security) · [Troubleshooting](#troubleshooting)
-
-<img src=".github/screenshots/remote.webp" width="300" alt="Remote page: a dot-matrix video timer, a dotted trackpad, a volume slider, and playback buttons">
 
 </div>
 
@@ -29,6 +29,14 @@ It is the pocket companion to [me-shell](https://github.com/Adomancer/me-shell).
 | **Terminal** | A tmux session that survives disconnects and can be opened on the laptop too |
 | **Claude** | Start or resume Claude Code sessions, read them as a document, and approve or deny each action |
 | **Controls** (Kendali) | Battery, volume, brightness, lock, suspend, and launching apps |
+
+<div align="center">
+
+<img src=".github/screenshots/remote.webp" width="300" alt="Remote page: a dot-matrix video timer, a dotted trackpad, a volume slider, and playback buttons">
+
+<sub>The Remote page, for controlling a video from bed</sub>
+
+</div>
 
 - **Works away from home** through Tailscale, on Wi-Fi or mobile data, with no ports open to the internet.
 - **Notifications** when Claude needs permission or finishes.
@@ -53,6 +61,7 @@ Android app  ── WebSocket over Tailscale ──>  daemon on the laptop
 | `input-helper/` | Virtual mouse and keyboard, in Go |
 | `android/` | The app |
 | `systemd/`, `bin/` | User service and the `control` command |
+| `branding/` | Logo files and [how to use them](branding/README.md) |
 
 The app was first called Control, so the command, the service, and the config folder still use that name.
 
@@ -152,6 +161,15 @@ The Claude page uses the Claude Code login on the laptop, for your own use only.
 (cd daemon && npm run check && npm test)
 (cd android && ./gradlew testDebugUnitTest lintDebug assembleRelease)
 ```
+
+## Logo
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="branding/logo-dark.svg">
+  <img src="branding/logo-light.svg" width="260" alt="me-mote">
+</picture>
+
+A mote is a tiny speck. The laptop's pointer lets go of its tail, and the loose dot is the part you hold in your hand. It is also one dot from the app's dot-matrix clock and trackpad, and inside the app it takes its color from your wallpaper.
 
 ## Credits
 

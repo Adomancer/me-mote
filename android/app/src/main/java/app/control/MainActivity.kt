@@ -83,6 +83,7 @@ import app.control.ui.ControlTheme
 import app.control.ui.EaseDrawer
 import app.control.ui.EaseOut
 import app.control.ui.LocalSheet
+import app.control.ui.Mark
 import app.control.ui.Pill
 import app.control.ui.SheetHost
 import app.control.ui.SheetState
@@ -144,6 +145,10 @@ class MainActivity : FragmentActivity() {
         val wall = app.look.wallpaper
         Box(Modifier.fillMaxSize()) {
             wall?.let { Image(it, null, Modifier.fillMaxSize().blur(28.dp).drawWithContent { drawContent(); drawRect(Color.Black, alpha = .5f) }, contentScale = ContentScale.Crop) }
+            Mark(
+                44.dp, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 20.dp),
+                if (wall != null) Color.White else palette.text, if (wall != null) Color.White else palette.accent,
+            )
             Box(Modifier.align(BiasAlignment(0f, -.35f)).padding(horizontal = 32.dp)) { Clock(0, wall == null) }
             Pill("Buka", ::unlock, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 48.dp).width(180.dp), bg = palette.raised.copy(alpha = .9f))
         }
