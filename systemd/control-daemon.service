@@ -1,0 +1,11 @@
+[Unit]
+Description=me-mote: remote laptop dari HP
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=%h/.local/bin/control serve
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,7 @@
+node_modules/
+input-helper/input-helper
+android/.gradle/
+android/**/build/
+android/local.properties
+*.apk
+.kotlin/

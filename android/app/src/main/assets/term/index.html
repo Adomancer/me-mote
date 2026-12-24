@@ -1,0 +1,38 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' file:; style-src 'self' 'unsafe-inline' file:; font-src 'self' file:">
+<link rel="stylesheet" href="xterm.css">
+<style>@font-face{font-family:JB;src:url(jetbrains_mono.ttf);font-weight:100 800}html,body,#t{margin:0;height:100%;background:#0a0d10;overflow:hidden}#t{padding:8px 12px;box-sizing:border-box}</style>
+</head>
+<body>
+<div id="t"></div>
+<script src="xterm.js"></script>
+<script src="addon-fit.js"></script>
+<script>
+const term = new Terminal({
+  fontSize: 13, fontFamily: 'JB, monospace', scrollback: 0, cursorBlink: false, disableStdin: true,
+  theme: { background: '#0a0d10', foreground: '#e1e6eb', cursor: '#7fe0b8', selectionBackground: '#2a323b' },
+})
+const fit = new FitAddon.FitAddon()
+term.loadAddon(fit)
+term.open(document.getElementById('t'))
+// Jawaban otomatis terminal (mis. laporan perangkat) tetap harus sampai ke tmux
+term.onData(d => Host.reply(d))
+term.onResize(s => Host.resized(s.cols, s.rows))
+const refit = () => fit.fit()
+addEventListener('resize', refit)
+function feed(b64) { term.write(Uint8Array.from(atob(b64), c => c.charCodeAt(0))) }
+function font(px) { term.options.fontSize = px; refit() }
+function theme(bg, fg, accent, sel) {
+  document.body.style.background = document.getElementById('t').style.background = bg
+  term.options.theme = { background: bg, foreground: fg, cursor: accent, cursorAccent: bg, selectionBackground: sel }
+}
+function clearAll() { term.reset() }
+// Ukuran sel baru benar setelah font termuat
+document.fonts.load('13px JB').finally(() => { term.options.fontFamily = 'JB, monospace'; refit(); Host.ready(term.cols, term.rows) })
+</script>
+</body>
+</html>

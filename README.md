@@ -1,0 +1,158 @@
+<div align="center">
+
+# me-mote
+
+Control a Hyprland laptop from an Android phone: see and touch its screen, use the phone as a trackpad from bed, open a terminal, or answer Claude Code while you are out.
+
+[Features](#features) · [How it works](#how-it-works) · [Install](#install) · [Commands](#commands) · [Security](#security) · [Troubleshooting](#troubleshooting)
+
+<img src=".github/screenshots/remote.webp" width="300" alt="Remote page: a dot-matrix video timer, a dotted trackpad, a volume slider, and playback buttons">
+
+</div>
+
+## About
+
+Remote desktop apps squeeze a whole desktop onto a phone and leave you aiming at tiny targets. me-mote makes each job a native phone page instead, and streams the screen only when you need to see it.
+
+It is the pocket companion to [me-shell](https://github.com/Adomancer/me-shell). The home page shows your laptop's own wallpaper, the colors follow it, and the dot-matrix clock rearranges into whatever just changed.
+
+> [!NOTE]
+> This is a personal project, built and tested on one setup: Fedora 44, Hyprland 0.57, an NVIDIA GPU, and Android 16. The app itself is in Indonesian.
+
+## Features
+
+| Page | What it does |
+| --- | --- |
+| **Home** (Beranda) | Recent snapshot of the laptop screen, quick toggles, volume, and open windows |
+| **Screen** (Layar) | Live H.264 video. Tap to click, hold to right-click, pinch to zoom, plus a trackpad |
+| **Remote** | Trackpad, keyboard, and playback controls with no video stream. The phone's volume keys change the laptop's volume, and the phone dims itself while you watch |
+| **Terminal** | A tmux session that survives disconnects and can be opened on the laptop too |
+| **Claude** | Start or resume Claude Code sessions, read them as a document, and approve or deny each action |
+| **Controls** (Kendali) | Battery, volume, brightness, lock, suspend, and launching apps |
+
+- **Works away from home** through Tailscale, on Wi-Fi or mobile data, with no ports open to the internet.
+- **Notifications** when Claude needs permission or finishes.
+- **Remote standby** (Siaga) keeps the laptop from suspending, including when the lid is closed.
+- **Quiet in the background:** the screen stream stops when you leave the app.
+
+## How it works
+
+```
+Android app  ── WebSocket over Tailscale ──>  daemon on the laptop
+(Kotlin, Compose)                             ├─ screen    wf-recorder → ffmpeg → H.264
+                                              ├─ input     Go helper → /dev/uinput
+                                              ├─ terminal  node-pty → tmux
+                                              ├─ media     playerctl (MPRIS)
+                                              ├─ system    hyprctl, wpctl, brightnessctl, me-shell
+                                              └─ Claude    Claude Agent SDK
+```
+
+| Folder | Contents |
+| --- | --- |
+| `daemon/` | Laptop server. Node running TypeScript directly, no build step |
+| `input-helper/` | Virtual mouse and keyboard, in Go |
+| `android/` | The app |
+| `systemd/`, `bin/` | User service and the `control` command |
+
+The app was first called Control, so the command, the service, and the config folder still use that name.
+
+## Install
+
+### Requirements
+
+- Hyprland, PipeWire, and systemd
+- Node 22.18 or newer at `/usr/bin/node`, and Go
+- `wf-recorder`, `ffmpeg`, `grim`, `wl-clipboard`, `tmux`, `playerctl`, `brightnessctl`, and ImageMagick 7
+- Write access to `/dev/uinput`, and a US keyboard layout for typing
+- JDK and Android SDK 37 to build the app
+- Tailscale on both devices, signed in to the same account
+- Android 11 or newer
+
+Optional: me-shell for locking, keeping the screen awake, colors, and wallpaper; Claude Code for the Claude page.
+
+### Laptop
+
+Run these from the repository folder:
+
+```sh
+sudo systemctl enable --now tailscaled
+sudo tailscale up
+
+(cd daemon && npm ci)
+(cd input-helper && go build -o input-helper .)
+
+mkdir -p ~/.local/bin ~/.config/systemd/user
+ln -s "$PWD/bin/control" ~/.local/bin/control
+ln -s "$PWD/systemd/control-daemon.service" ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now control-daemon
+```
+
+Check uinput access with `test -w /dev/uinput && echo ok`. Without it, the trackpad and keyboard do nothing.
+
+### Phone
+
+1. Install Tailscale and sign in with the same account.
+2. Turn on USB debugging, connect the phone, then build and install:
+
+   ```sh
+   (cd android && ./gradlew assembleRelease)
+   adb install -r android/app/build/outputs/apk/release/app-release.apk
+   ```
+
+3. Run `control pair` on the laptop and scan the QR code with the phone's camera.
+
+To try it over a cable without Tailscale, run `adb reverse tcp:8765 tcp:8765`, then `control pair --usb`, and open the printed link on the phone.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `control pair` | Show a pairing QR code. It works once and expires after 5 minutes |
+| `control devices` | List paired phones |
+| `control revoke <id\|all>` | Remove access. A connected phone in use is dropped within about 20 seconds |
+| `journalctl --user -u control-daemon -f` | Follow the log |
+
+## Configuration
+
+Optional, in `~/.config/control/config.json`. Restart the service after changing it.
+
+| Key | Default |
+| --- | --- |
+| `port` | `8765` |
+| `name` | The laptop's hostname |
+| `projectsDir` | `~/Documents/project` |
+| `claudePath` | `~/.local/bin/claude` |
+| `antigravityPath` | `/opt/antigravity-ide-Linux/antigravity-ide` |
+
+Write full paths; `~` is not expanded in this file.
+
+## Security
+
+A paired phone has full access to the laptop: it can type, run commands, and see the screen. If you lose the phone, run `control revoke all`.
+
+- The daemon listens only on localhost and the Tailscale address.
+- The laptop stores only hashes of access tokens. The phone encrypts its token with Android Keystore.
+- The app is locked behind fingerprint, face, or PIN.
+- Release builds are signed with the local debug key. Use your own key before sharing an APK.
+
+The Claude page uses the Claude Code login on the laptop, for your own use only. To use an API key instead, set `ANTHROPIC_API_KEY` with `systemctl --user edit control-daemon`.
+
+## Troubleshooting
+
+- **Laptop unreachable:** check that it is on, awake, and shows up in `tailscale status` on both sides.
+- **Laptop suspends by itself:** turn on Siaga. It also blocks suspending from the laptop itself.
+- **Screen stays black:** check the log. The encoder falls back from NVENC to software when NVENC fails.
+- **Full-screen button does nothing:** it sends the `F` key, so click the video once first.
+- **Clipboard changes while typing:** text outside ASCII, such as é or emoji, is typed by pasting it.
+
+## Development
+
+```sh
+(cd daemon && npm run check && npm test)
+(cd android && ./gradlew testDebugUnitTest lintDebug assembleRelease)
+```
+
+## Credits
+
+[Space Grotesk](https://github.com/floriankarsten/space-grotesk) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) under the SIL Open Font License, and [xterm.js](https://github.com/xtermjs/xterm.js) under the MIT License. The license texts are in `licenses/` and `term/` under `android/app/src/main/assets`.
