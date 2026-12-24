@@ -3,6 +3,7 @@ package app.control.net
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -55,7 +56,8 @@ class Connection(context: Context, private val store: ServerStore, private val s
     val hello: SharedFlow<Hello> = _hello
 
     /** Dipanggil dari thread jaringan. */
-    @Volatile var onVideo: ((key: Boolean, data: ByteArray) -> Unit)? = null
+    @Volatile var onVideo: ((key: Boolean, at: Long, data: ByteArray) -> Unit)? = null
+    @Volatile var onAudio: ((at: Long, pcm: ByteArray) -> Unit)? = null
     @Volatile var onTerminal: ((ByteArray) -> Unit)? = null
 
     var server: Server? = store.load()
@@ -69,8 +71,10 @@ class Connection(context: Context, private val store: ServerStore, private val s
     private val ids = AtomicInteger()
     private val waiting = ConcurrentHashMap<Int, CompletableDeferred<JsonElement>>()
 
+    private val busy get() = "ui" in holders || "play" in holders
+
     /**
-     * Periksa koneksi: tiap 15 detik saat app dilihat, tiap 4 menit di latar belakang supaya radio HP dan Tailscale bisa tidur.
+     * Periksa koneksi: tiap 15 detik saat app dilihat atau suara laptop diputar, tiap 4 menit di latar belakang supaya radio HP dan Tailscale bisa tidur.
      * Izin dan notifikasi tetap langsung sampai karena laptop yang mengirimnya.
      */
     private fun watchPulse() {
@@ -78,13 +82,13 @@ class Connection(context: Context, private val store: ServerStore, private val s
         pulse = scope.launch {
             while (true) {
                 if (_link.value == Link.Online) {
-                    val quiet = "ui" !in holders
+                    val quiet = !busy
                     val ws = socket
                     try { call("ping", 10_000) { put("quiet", quiet) } } catch (e: OpException) {
                         if (e.code == "timeout" && ws === socket) reconnect()
                     }
                 }
-                delay(if ("ui" in holders) 15_000 else 240_000)
+                delay(if (busy) 15_000 else 240_000)
             }
         }
     }
@@ -224,7 +228,12 @@ class Connection(context: Context, private val store: ServerStore, private val s
                 if (bytes.size < 2) return
                 val b = bytes.toByteArray()
                 when (b[0]) {
-                    CH_VIDEO -> onVideo?.invoke(b[1].toInt() == 1, b.copyOfRange(2, b.size))
+                    CH_VIDEO -> {
+                        val timed = b[1].toInt() and 2 != 0
+                        if (timed && b.size < 10) return
+                        onVideo?.invoke(b[1].toInt() and 1 != 0, if (timed) ByteBuffer.wrap(b, 2, 8).long else 0, b.copyOfRange(if (timed) 10 else 2, b.size))
+                    }
+                    CH_AUDIO -> if (b.size > 9) onAudio?.invoke(ByteBuffer.wrap(b, 1, 8).long, b.copyOfRange(9, b.size))
                     CH_TERM -> onTerminal?.invoke(b.copyOfRange(1, b.size))
                 }
             }

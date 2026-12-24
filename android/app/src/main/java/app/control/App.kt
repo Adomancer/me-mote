@@ -9,6 +9,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import app.control.claude.ClaudeState
 import app.control.net.Connection
 import app.control.net.ServerStore
+import app.control.nonton.Player
 import app.control.service.Notifier
 import app.control.service.WatchService
 import app.control.ui.LookState
@@ -22,6 +23,7 @@ class App : Application() {
     lateinit var conn: Connection private set
     lateinit var claude: ClaudeState private set
     lateinit var look: LookState private set
+    lateinit var player: Player private set
     lateinit var prefs: SharedPreferences private set
     var foreground = false
         private set
@@ -32,6 +34,7 @@ class App : Application() {
         conn = Connection(this, ServerStore(this), scope)
         claude = ClaudeState(conn, scope)
         look = LookState(this, conn, scope)
+        player = Player(this)
         Notifier(this).start()
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {

@@ -10,6 +10,7 @@ val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputVa
 
 const val CH_VIDEO: Byte = 1
 const val CH_TERM: Byte = 2
+const val CH_AUDIO: Byte = 3
 
 @Serializable
 data class Frame(
@@ -137,6 +138,9 @@ data class Command(val name: String, val description: String = "")
 
 @Serializable
 data class Win(val address: String, val `class`: String, val title: String = "", val focused: Boolean = false)
+
+@Serializable
+data class Site(val name: String, val url: String = "")
 
 @Serializable
 data class Size(val width: Int, val height: Int)

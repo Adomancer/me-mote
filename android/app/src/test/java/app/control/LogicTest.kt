@@ -14,6 +14,13 @@ import app.control.net.Question
 import app.control.net.Server
 import app.control.net.Snapshot
 import app.control.net.json
+import app.control.nonton.Lateness
+import app.control.nonton.RATE
+import app.control.nonton.SoundBuffer
+import app.control.nonton.SoundClock
+import app.control.nonton.Step
+import app.control.nonton.blend
+import app.control.nonton.due
 import app.control.pairing.PairLink
 import app.control.screen.Viewport
 import app.control.ui.composeDiff
@@ -133,5 +140,60 @@ class LogicTest {
         assertEquals(b.cells.map { it.x to it.y }.toSet(), at(1f))
         assertEquals(a.cells.map { it.x to it.y }.toSet(), at(0f))
         assertEquals(app.control.ui.Matrix.text("00:00").w, app.control.ui.Matrix.text("11:11").w)
+    }
+
+    @Test fun `gambar menunggu suaranya terdengar`() {
+        assertFalse(due(1_000_000, 1_100_000, 900_000))
+        assertTrue(due(1_000_000, 1_100_000, 960_000))
+        assertTrue("belum ada suara", due(1_000_000, 1_000_000, null))
+        assertTrue("suara macet", due(1_000_000, 1_700_000, 100_000))
+    }
+
+    @Test fun `jam suara halus, lalu mengikuti lompatan`() {
+        val c = SoundClock()
+        assertNull(c.at(0))
+        for (i in 0L until 50) c.wrote(i * 1024, 5_000_000 + i * 1024 * 1_000_000 / RATE + if (i % 2 == 0L) 10_000 else -10_000)
+        assertEquals(5_000_000.0, c.at(0)!!.toDouble(), 11_000.0)
+        c.wrote(50 * 1024L, 9_000_000)
+        assertEquals(9_000_000.0, c.at(50 * 1024L)!!.toDouble(), 1.0)
+    }
+
+    @Test fun `cadangan suara mengikuti keterlambatan jaringan`() {
+        val b = SoundBuffer()
+        val n = 240 // 5 ms
+        fun ms(v: Long) = v * RATE / 1000
+        assertEquals(List(7) { Step.Hold } + Step.Play, List(8) { b.arrive(0, n, 0, 0) })
+        // Berlebih: dipangkas pelan-pelan sampai tinggal secukupnya
+        var left = ms(100)
+        repeat(200 * 10) { if (b.arrive(left, n, 0, 0) == Step.Merge) left -= n }
+        assertTrue("sisa $left", left in ms(40) until ms(46))
+        // Paket telat 25 ms bukan alasan untuk memangkas atau mengisi ulang
+        assertEquals(Step.Play, b.arrive(ms(15), n, ms(25), ms(25)))
+        // Habis karena telat 60 ms: diisi sampai sanggup menahan telat yang sama
+        val refill = generateSequence { b.arrive(0, n, ms(60), ms(60)) }.takeWhile { it == Step.Hold }.count()
+        assertEquals((65 + 10) / 5 - 1, refill)
+        // Tumpukan setelah jaringan macet dibuang sekaligus
+        assertEquals(Step.Drop, b.arrive(ms(400), n, 0, 0))
+        assertEquals(Step.Drop, b.arrive(ms(100), n, 0, 0))
+        assertEquals(Step.Play, b.arrive(ms(50), n, 0, 0))
+    }
+
+    @Test fun `keterlambatan terparah diingat lalu dilupakan`() {
+        val l = Lateness(span = 1000)
+        assertEquals(0L, l.of(0, 500))
+        assertEquals(60L, l.of(100, 660))
+        assertEquals(0L, l.of(200, 690)) // yang tercepat menjadi patokan baru
+        assertEquals(60L, l.worst)
+        l.of(1200, 1690)
+        assertEquals(60L, l.worst)
+        l.of(2300, 2790)
+        assertEquals(0L, l.worst)
+    }
+
+    @Test fun `dua paket dilebur tanpa lompatan`() {
+        val out = blend(ShortArray(512) { 1000 }, ShortArray(516) { -1000 })
+        assertEquals(516, out.size)
+        assertTrue(out[0] > 980 && out[511] < -980)
+        assertTrue((2 until 516).all { kotlin.math.abs(out[it] - out[it - 2]) < 20 })
     }
 }

@@ -132,7 +132,7 @@ fun ScreenScreen(onBack: () -> Unit, onError: (String) -> Unit) {
         ready = false
         val decoder = runCatching { Decoder(s) { w, h -> view?.post { view?.videoSize(w, h); ready = true } } }
             .getOrElse { onError("Dekoder video gagal: ${it.message}"); return@DisposableEffect onDispose {} }
-        conn.onVideo = decoder::feed
+        conn.onVideo = { key, _, data -> decoder.feed(key, data) }
         val job = scope.launch {
             try {
                 val size = conn.get<Size>("screen.start") { put("quality", if (hd) "hd" else "hemat") }

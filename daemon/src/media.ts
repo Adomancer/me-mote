@@ -32,6 +32,7 @@ export async function mediaDo(what: unknown, value: unknown): Promise<Media | nu
   const p = (...a: string[]) => run('playerctl', ['-p', m.player, ...a])
   const n = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : 0
   if (what === 'toggle') await p('play-pause')
+  else if (what === 'play' || what === 'pause') await p(what)
   else if (what === 'by') await p('position', `${Math.abs(n)}${n < 0 ? '-' : '+'}`)
   else if (what === 'to') await p('position', String(Math.max(0, n)))
   else throw new OpError('bad', 'Aksi media tidak dikenal')

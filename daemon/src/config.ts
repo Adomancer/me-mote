@@ -26,5 +26,12 @@ export const config = {
   projectsDir: join(homedir(), 'Documents/project'),
   claudePath: join(homedir(), '.local/bin/claude'),
   antigravityPath: '/opt/antigravity-ide-Linux/antigravity-ide',
+  sites: [
+    { name: 'YouTube', url: 'https://www.youtube.com' },
+    { name: 'Netflix', url: 'https://www.netflix.com' },
+    { name: 'Disney+', url: 'https://www.disneyplus.com' },
+    { name: 'Prime Video', url: 'https://www.primevideo.com' },
+    { name: 'Twitch', url: 'https://www.twitch.tv' },
+  ],
   ...readJson<Record<string, never>>('config.json', {}),
 }

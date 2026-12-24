@@ -10,10 +10,16 @@ switch (cmd) {
   case 'serve': {
     const d = new Daemon()
     d.standby.restore()
+    void d.nonton.recover()
     await d.listen('127.0.0.1')
     console.log(`Listen di 127.0.0.1:${config.port}`)
     await d.followTailscale()
-    for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { d.close(); process.exit(0) })
+    for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => {
+      d.close()
+      const bye = () => process.exit(0)
+      setTimeout(bye, 4000)
+      void d.nonton.restore(true).finally(bye)
+    })
     break
   }
   case 'pair': {

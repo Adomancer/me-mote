@@ -23,7 +23,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,9 +46,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.control.app
 import app.control.closeQuietly
 import app.control.net.Link
-import app.control.net.Media
 import app.control.net.OpException
-import app.control.net.Status
 import app.control.screen.RemoteInput
 import app.control.screen.TrackpadView
 import app.control.ui.DotSlider
@@ -65,18 +62,10 @@ import app.control.ui.RoundButton
 import app.control.ui.Tone
 import app.control.ui.Type
 import app.control.ui.palette
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.serialization.json.put
 
-private const val KEY_SPACE = 57
-private const val KEY_F = 33
-
-fun clockTime(sec: Int): String {
-    val s = sec.coerceAtLeast(0)
-    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
-}
+const val KEY_SPACE = 57
+const val KEY_F = 33
 
 /** Remote untuk menonton dari jauh: trackpad, keyboard, dan kendali video, tanpa streaming layar. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -91,49 +80,29 @@ fun RemoteScreen(onBack: () -> Unit, onError: (String) -> Unit, volumeKeys: (((I
     val mods = remember { Mods() }
     val input = remember { RemoteInput(conn, mods) }
     var keys by remember { mutableStateOf<KeyCatcher?>(null) }
-    var media by remember { mutableStateOf<Media?>(null) }
-    var readAt by remember { mutableLongStateOf(0L) }
-    var second by remember { mutableIntStateOf(0) }
-    var volume by remember { mutableIntStateOf(0) }
-    var muted by remember { mutableStateOf(false) }
-    var level by remember { mutableStateOf<Int?>(null) }
+    val play = remember { Playback(conn, scope, onError) }
+    val m = play.media
+    val second = play.second
+    val volume = play.volume
+    val level = play.level
     var seekTo by remember { mutableStateOf<Int?>(null) }
     var visit by remember { mutableIntStateOf(0) }
-    val levels = remember { Channel<Int>(Channel.CONFLATED) }
     val typing = WindowInsets.isImeVisible
 
-    fun took(m: Media?) { media = m; readAt = System.nanoTime(); second = m?.position ?: 0 }
-    fun media(what: String, value: Int = 0) = scope.launch {
-        try { took(conn.get("media") { put("do", what); put("value", value) }) } catch (e: OpException) { onError(e.message!!) }
-    }
-    fun toggle() { if (media != null) media("toggle") else input.code(KEY_SPACE) }
-    fun skip(by: Int) { if (media?.seek == true) media("by", by) else input.key(if (by < 0) Key.Left else Key.Right) }
-    fun loud(v: Int) { volume = v; muted = false; level = v; levels.trySend(v) }
+    fun toggle() { if (play.media != null) play.send("toggle") else input.code(KEY_SPACE) }
+    fun skip(by: Int) { if (play.media?.seek == true) play.send("by", by) else input.key(if (by < 0) Key.Left else Key.Right) }
 
     // Input di laptop hanya hidup selama halaman ini terlihat
     LifecycleStartEffect(Unit) {
         visit++
-        volumeKeys { step -> loud((volume + step * 4).coerceIn(0, 100)) }
+        volumeKeys(play::louder)
         onStopOrDispose { volumeKeys(null); app.closeQuietly("screen.stop") }
     }
     LaunchedEffect(link, visit) { if (online && visit > 0) try { conn.call("remote.start") } catch (e: OpException) { onError(e.message!!) } }
     LaunchedEffect(Unit) { conn.frames.collect { if (it.t == "screen" && it.state == "taken") onError("Laptop sedang dikontrol dari perangkat lain") } }
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(link) {
-        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (link == Link.Online) {
-                runCatching { took(conn.get("media")) }
-                runCatching { conn.get<Status>("status").let { if (level == null) { volume = it.volume; muted = it.muted } } }
-                delay(4000)
-            }
-        }
-    }
-    LaunchedEffect(media, readAt) { // detik berjalan sendiri di antara pembacaan
-        val m = media ?: return@LaunchedEffect
-        while (m.playing) { delay(1000); second = m.position + ((System.nanoTime() - readAt) / 1_000_000_000).toInt() }
-    }
-    LaunchedEffect(Unit) { for (v in levels) runCatching { conn.call("action") { put("name", "volume"); put("arg", v) } } }
-    LaunchedEffect(level) { if (level != null) { delay(1200); level = null } }
+    LaunchedEffect(link) { if (online) owner.repeatOnLifecycle(Lifecycle.State.STARTED) { play.poll() } }
+    LaunchedEffect(Unit) { play.run() }
 
     // Layar HP tetap hidup tapi meredup sendiri, supaya tidak silau saat menonton di kamar gelap
     var touched by remember { mutableIntStateOf(0) }
@@ -143,7 +112,6 @@ fun RemoteScreen(onBack: () -> Unit, onError: (String) -> Unit, volumeKeys: (((I
     DisposableEffect(Unit) { root.keepScreenOn = true; onDispose { root.keepScreenOn = false; bright(-1f) } }
     LaunchedEffect(touched, typing, level) { bright(-1f); if (!typing) { delay(12_000); bright(.01f) } }
 
-    val m = media
     val display: @Composable (Modifier) -> Unit = { mod ->
         val seek = seekTo
         val frame = when {
@@ -162,7 +130,7 @@ fun RemoteScreen(onBack: () -> Unit, onError: (String) -> Unit, volumeKeys: (((I
             )
             if (m != null && m.seek && m.length > 0) DotSlider(
                 (second * 100L / m.length).toInt().coerceIn(0, 100), "Posisi video", { seekTo = it }, rows = 1,
-                onDrag = { v -> if (v == null) { seekTo?.let { media("to", it * m.length / 100) }; seekTo = null } },
+                onDrag = { v -> if (v == null) { seekTo?.let { play.send("to", it * m.length / 100) }; seekTo = null } },
             )
         }
     }
@@ -179,7 +147,7 @@ fun RemoteScreen(onBack: () -> Unit, onError: (String) -> Unit, volumeKeys: (((I
     }
     val controls: @Composable (Modifier) -> Unit = { mod ->
         Column(mod) {
-            DotSlider(volume, "Suara laptop", { if (online) loud(it) }, rows = 3, dimmed = muted)
+            DotSlider(volume, "Suara laptop", { if (online) play.loud(it) }, rows = 3, dimmed = play.muted)
             Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 RoundButton(Icons.keyboard, "Keyboard", { keys?.toggle() }, Modifier.size(56.dp), enabled = online, bg = p.tile)
                 RoundButton(Icons.back10, "Mundur 10 detik", { skip(-10) }, Modifier.size(56.dp), enabled = online, bg = p.tile)

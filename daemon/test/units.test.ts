@@ -1,28 +1,34 @@
+import './helpers.ts'
 import { parseMedia } from '../src/media.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { FlvParser } from '../src/flv.ts'
+import { siteUrl } from '../src/actions.ts'
+import { CaptureClock, RtpH264 } from '../src/rtp.ts'
+import { Nonton, type Laptop } from '../src/nonton.ts'
 import { cleanUserText, describeTool, ItemBuilder, pickAlways } from '../src/items.ts'
 
-const tag = (body: number[]) => {
-  const size = body.length
-  return [9, size >> 16, (size >> 8) & 255, size & 255, 0, 0, 0, 0, 0, 0, 0, ...body, 0, 0, 0, 0]
-}
+const rtp = (seq: number, ts: number, last: boolean, ...body: number[]) =>
+  Buffer.from([0x80, 96 | (last ? 128 : 0), seq >> 8, seq & 255, 0, 0, ts >> 8, ts & 255, 0, 0, 0, 0, ...body])
 
-test('FLV dipecah benar walau datanya datang per byte', () => {
-  const stream = Buffer.from([
-    0x46, 0x4c, 0x56, 1, 1, 0, 0, 0, 9, 0, 0, 0, 0,
-    ...tag([0x17, 0, 0, 0, 0, 1, 77, 0, 40, 0xff, 0xe1, 0, 2, 0x67, 1, 1, 0, 2, 0x68, 2]),
-    ...tag([0x17, 1, 0, 0, 0, 0, 0, 0, 2, 0x65, 9]),
-    ...tag([0x27, 1, 0, 0, 0, 0, 0, 0, 1, 0x41]),
-  ])
-  const got: [boolean, string][] = []
-  const p = new FlvParser((k, au) => got.push([k, au.toString('hex')]))
-  for (const b of stream) p.push(Buffer.from([b]))
+test('RTP H.264 disusun menjadi frame, dan paket hilang menunggu keyframe', () => {
+  const got: [boolean, string, number][] = []
+  const p = new RtpH264((k, au, ts) => got.push([k, au.toString('hex'), ts]))
+  p.push(rtp(65534, 1, false, 24, 0, 2, 0x67, 1, 0, 2, 0x68, 2)) // SPS dan PPS dalam satu paket
+  p.push(rtp(65535, 1, false, 0x7c, 0x85, 3, 4)) // IDR dipecah dua
+  p.push(rtp(0, 1, true, 0x7c, 0x45, 5))
+  p.push(rtp(1, 2, true, 0x61, 9))
+  p.push(rtp(3, 3, true, 0x61, 8)) // nomor 2 hilang
+  p.push(rtp(4, 4, true, 0x65, 7))
   assert.deepEqual(got, [
-    [true, '000000016701' + '000000016802' + '000000016509'],
-    [false, '0000000141'],
+    [true, '000000016701' + '000000016802' + '0000000165030405', 1], [false, '000000016109', 2], [true, '000000016507', 4],
   ])
+})
+
+test('waktu tangkap mengikuti frame tercepat dan melewati putaran 32 bit', () => {
+  const c = new CaptureClock()
+  assert.equal(c.at(2 ** 32 - 9000, 600_000), 600_000)
+  assert.equal(Math.round(c.at(0, 650_000)), 650_000) // 100 ms kemudian menurut kamera, baru 50 ms menurut jam: antrean awal habis
+  assert.equal(Math.round(c.at(9000, 780_000)), 750_000)
 })
 
 test('pesan internal Claude Code tidak tampil', () => {
@@ -57,4 +63,62 @@ test('media yang sedang diputar didahulukan', () => {
   assert.equal(parseMedia('mpv\tStopped\t\t\t\t'), null)
   const m = parseMedia('vlc\tPaused\tA\t\t1000000\t\nfirefox.i1\tPlaying\tFilm | bagian 1\tKanal\t61500000\t7200000000')!
   assert.deepEqual(m, { player: 'firefox.i1', playing: true, title: 'Film | bagian 1', artist: 'Kanal', position: 62, length: 7200 })
+})
+
+test('situs: nama dari daftar atau alamat http(s) saja', () => {
+  assert.equal(siteUrl('YouTube'), 'https://www.youtube.com/')
+  assert.equal(siteUrl(' vidio.com/live '), 'https://vidio.com/live')
+  for (const bad of ['', undefined, '--profile', 'about:config', 'file:///etc/passwd', 'javascript:alert(1)', 'moz-extension://a.b/c'])
+    assert.throws(() => siteUrl(bad), /tidak valid/, String(bad))
+})
+
+function fakeLaptop() {
+  const s = { muted: false, light: 500, awake: false, playing: true, log: [] as string[], broken: false }
+  const laptop: Laptop = {
+    sink: async () => ({ name: 'speaker', muted: s.muted }),
+    mute: async (_, on) => { if (s.broken) throw new Error('rusak'); s.muted = on; s.log.push(on ? 'bisu' : 'bunyi') },
+    light: async () => s.light,
+    setLight: async v => { s.light = v },
+    awake: async () => s.awake,
+    setAwake: async on => { s.awake = on },
+    pause: async () => { s.playing = false; s.log.push('jeda') },
+  }
+  return { s, laptop }
+}
+
+test('nonton: laptop kembali seperti semula setelah berganti-ganti mode', async () => {
+  const { s, laptop } = fakeLaptop()
+  const n = new Nonton(laptop)
+  await n.apply({ out: 'hp', dim: true })
+  assert.deepEqual([s.muted, s.light, s.awake], [true, 0, true])
+  await n.apply({ out: 'dua', dim: true })
+  await n.apply({ out: 'hp', dim: false })
+  assert.deepEqual([s.muted, s.light], [true, 500])
+  assert.equal(await n.restore(), true)
+  assert.deepEqual([s.muted, s.light, s.awake, s.playing], [false, 500, false, true])
+})
+
+test('nonton: laptop yang memang bisu tetap bisu', async () => {
+  const { s, laptop } = fakeLaptop()
+  s.muted = true
+  const n = new Nonton(laptop)
+  await n.apply({ out: 'dua', dim: false })
+  assert.equal(s.muted, false)
+  await n.restore()
+  assert.equal(s.muted, true)
+})
+
+test('nonton: daemon baru memulihkan sisa daemon lama, video dijeda dulu, yang gagal dicoba lagi', async () => {
+  const { s, laptop } = fakeLaptop()
+  await new Nonton(laptop).apply({ out: 'hp', dim: true })
+  s.log = []
+  s.broken = true
+  const n = new Nonton(laptop)
+  assert.equal(await n.restore(true), false)
+  assert.deepEqual([s.muted, s.light], [true, 500])
+  s.broken = false
+  await n.recover(2, 1)
+  assert.equal(s.muted, false)
+  assert.equal(s.log[0], 'jeda')
+  assert.equal(s.log.at(-1), 'bunyi')
 })

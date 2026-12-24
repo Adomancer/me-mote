@@ -170,8 +170,11 @@ fun HomeScreen(go: (Page) -> Unit, onError: (String) -> Unit) {
                             )
                         }
                     }
+                    Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)) {
+                        Tile("Nonton", "Gambar dan suara laptop pindah ke HP", Modifier.weight(1f)) { go(Page.Nonton) }
+                    }
                     Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Tile("Remote", "Buat nonton", Modifier.weight(1f)) { go(Page.Remote) }
+                        Tile("Remote", "Dari jauh", Modifier.weight(1f)) { go(Page.Remote) }
                         Tile("Terminal", "Sesi hp", Modifier.weight(1f)) { go(Page.Terminal) }
                     }
                     Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

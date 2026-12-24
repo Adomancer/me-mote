@@ -3,16 +3,18 @@ import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { WebSocketServer, type WebSocket } from 'ws'
+import { Audio } from './audio.ts'
 import { makeActions, Standby, status } from './actions.ts'
 import { listDevices, redeemPairing, verifyToken, type Device } from './auth.ts'
 import { Claude, type QueryFn, type Session } from './claude.ts'
 import { config } from './config.ts'
 import { focusWindow, windows } from './desktop.ts'
 import { Input } from './input.ts'
-import { CH_TERM, CH_VIDEO, OpError, type Answer } from './protocol.ts'
+import { CH_AUDIO, CH_TERM, CH_VIDEO, OpError, type Answer } from './protocol.ts'
 import { look, shot, wallpaper, watchLook } from './look.ts'
 import { media, mediaDo } from './media.ts'
-import { Screen, type Quality } from './screen.ts'
+import { Nonton, parseWant, type Want } from './nonton.ts'
+import { now, Screen, type Quality } from './screen.ts'
 import { ensureTmux, Terminal } from './terminal.ts'
 
 const AUTH_TIMEOUT = 10_000
@@ -20,6 +22,14 @@ const PING_EVERY = 20_000
 const QUIET_LIMIT = 15 * 60_000 // HP di latar belakang memeriksa koneksi tiap 4 menit
 const VIDEO_BACKLOG = 400_000
 const TERM_BACKLOG = 1_000_000
+const AUDIO_BACKLOG = 600_000 // di atas VIDEO_BACKLOG: gambar dikorbankan lebih dulu
+const NONTON_GRACE = 30_000 // HP pindah jaringan: tunggu sebelum speaker dan layar laptop dikembalikan
+
+function stamp(at = now()): Buffer {
+  const b = Buffer.alloc(8)
+  b.writeBigUInt64BE(BigInt(Math.round(at)))
+  return b
+}
 
 type Msg = Record<string, unknown>
 
@@ -32,6 +42,9 @@ class Client {
   watching = new Set<string>()
   term?: Terminal
   screen?: Screen
+  audio?: Audio
+  /** Mode Nonton: frame video diberi waktu. */
+  stamped = false
   private needKey = true
   ws: WebSocket
 
@@ -39,12 +52,23 @@ class Client {
 
   json(o: object) { if (this.ws.readyState === this.ws.OPEN) this.ws.send(JSON.stringify(o)) }
 
-  video(key: boolean, au: Buffer) {
+  video(key: boolean, au: Buffer, at: number) {
     // Jaringan tertinggal: buang sampai keyframe berikutnya supaya delay tidak menumpuk
     if (this.ws.bufferedAmount > VIDEO_BACKLOG) this.needKey = true
     if (this.needKey && (!key || this.ws.bufferedAmount > VIDEO_BACKLOG)) return
     this.needKey = false
-    this.ws.send(Buffer.concat([Buffer.from([CH_VIDEO, key ? 1 : 0]), au]))
+    const flag = (key ? 1 : 0) | (this.stamped ? 2 : 0)
+    this.ws.send(Buffer.concat([Buffer.from([CH_VIDEO, flag]), ...(this.stamped ? [stamp(at)] : []), au]))
+  }
+
+  sound(pcm: Buffer) {
+    if (this.ws.readyState !== this.ws.OPEN || this.ws.bufferedAmount > AUDIO_BACKLOG) return
+    this.ws.send(Buffer.concat([Buffer.from([CH_AUDIO]), stamp(), pcm]))
+  }
+
+  stopAudio() {
+    this.audio?.stop()
+    this.audio = undefined
   }
 
   termData(d: Buffer) {
@@ -61,16 +85,20 @@ class Client {
 export class Daemon {
   readonly claude: Claude
   readonly standby = new Standby()
+  readonly nonton: Nonton
   private clients = new Set<Client>()
   private actions = makeActions(this.standby)
   private input = new Input()
   private viewer?: Client
+  /** HP yang sedang di mode Nonton. Bertahan sebentar setelah koneksinya putus. */
+  private watcher?: { c: Client; timer?: NodeJS.Timeout }
   private wss = new WebSocketServer({ noServer: true, maxPayload: 2 << 20 })
   private servers = new Map<string, Server>()
   private timers: NodeJS.Timeout[] = []
   private unwatchLook = watchLook(() => this.broadcast({ t: 'look', look: look() }))
 
-  constructor(queryFn?: QueryFn, external?: () => Map<string, string>) {
+  constructor(queryFn?: QueryFn, external?: () => Map<string, string>, nonton = new Nonton()) {
+    this.nonton = nonton
     this.claude = new Claude({
       event: (s, ev) => {
         for (const c of this.clients) if (c.watching.has(s.id)) c.json({ t: 'ev', s: s.id, epoch: s.epoch, ...ev })
@@ -122,8 +150,10 @@ export class Daemon {
 
   close() {
     this.timers.forEach(clearInterval)
+    clearTimeout(this.watcher?.timer)
+    this.watcher = undefined
     this.unwatchLook()
-    for (const c of this.clients) c.ws.terminate()
+    for (const c of this.clients) { c.stopAudio(); c.ws.terminate() }
     for (const s of this.servers.values()) s.close()
     this.claude.closeAll()
     this.input.stop()
@@ -141,6 +171,9 @@ export class Daemon {
       this.clients.delete(c)
       c.term?.close()
       this.stopScreen(c)
+      c.stopAudio()
+      const w = this.watcher
+      if (w?.c === c) w.timer = setTimeout(() => { if (this.watcher === w) void this.endNonton(true) }, NONTON_GRACE)
     })
     ws.on('message', (data, binary) => {
       c.alive = true
@@ -231,11 +264,22 @@ export class Daemon {
       case 'screen.start': return this.startScreen(c, m.quality as Quality)
       case 'screen.stop': return this.stopScreen(c)
       case 'remote.start': { // mouse dan keyboard tanpa video; berhenti lewat screen.stop
+        this.takeNonton(c)
         if (this.viewer && this.viewer !== c) this.viewer.json({ t: 'screen', state: 'taken' })
         if (this.viewer) this.stopScreen(this.viewer)
         this.viewer = c
         return this.input.start()
       }
+      case 'nonton.start': return this.startNonton(c, m)
+      case 'nonton.set': {
+        if (this.watcher?.c !== c) throw new OpError('gone', 'Mode Nonton sudah berhenti')
+        const want = parseWant(m)
+        this.sound(c, want)
+        return this.nonton.apply(want)
+      }
+      case 'nonton.stat': if (this.watcher?.c === c) console.log('nonton:', String(m.text).slice(0, 300)); return
+      case 'nonton.stop': if (this.watcher?.c === c) await this.endNonton(false); return
+      case 'sites': return config.sites
       case 'media': return m.do === undefined ? media() : mediaDo(m.do, m.value)
       case 'windows': return windows()
       case 'focus': return focusWindow(m.address)
@@ -258,13 +302,54 @@ export class Daemon {
     }
   }
 
-  private async startScreen(c: Client, quality: Quality) {
+  /** Dipanggil lagi setelah tersambung ulang atau kembali dari latar belakang. Tanpa video: hanya suara. */
+  private async startNonton(c: Client, m: Msg) {
+    this.takeNonton(c)
+    const old = this.watcher
+    clearTimeout(old?.timer)
+    if (old && old.c !== c) old.c.stopAudio()
+    this.watcher = { c }
+    const want = parseWant(m)
+    this.sound(c, want)
+    await this.nonton.apply(want)
+    if (this.watcher?.c !== c || c.ws.readyState !== c.ws.OPEN) throw new OpError('gone', 'Mode Nonton sudah berhenti')
+    return m.video === true ? this.startScreen(c, m.quality as Quality, true) : undefined
+  }
+
+  private sound(c: Client, want: Want) {
+    if (want.out === 'laptop') return c.stopAudio()
+    c.audio ??= new Audio(pcm => c.sound(pcm), message => {
+      c.stopAudio()
+      c.json({ t: 'nonton', state: 'error', message })
+    })
+  }
+
+  /** Perangkat lain mengambil laptop: mode Nonton perangkat sebelumnya berakhir. */
+  private takeNonton(c: Client) {
+    const w = this.watcher
+    if (!w || w.c.device?.id === c.device?.id) return
+    w.c.json({ t: 'nonton', state: 'taken' })
+    void this.endNonton(false)
+  }
+
+  private endNonton(pause: boolean) {
+    const w = this.watcher
+    this.watcher = undefined
+    clearTimeout(w?.timer)
+    w?.c.stopAudio()
+    if (w?.c.stamped) this.stopScreen(w.c)
+    return this.nonton.restore(pause)
+  }
+
+  private async startScreen(c: Client, quality: Quality, stamped = false) {
+    this.takeNonton(c)
     if (this.viewer && this.viewer !== c) this.viewer.json({ t: 'screen', state: 'taken' })
     if (this.viewer) this.stopScreen(this.viewer)
     this.viewer = c
+    c.stamped = stamped
     c.resetVideo()
     const screen: Screen = new Screen(
-      (key, au) => { if (c.screen === screen) c.video(key, au) },
+      (key, au, at) => { if (c.screen === screen) c.video(key, au, at) },
       message => {
         if (c.screen !== screen) return
         this.stopScreen(c)
@@ -283,6 +368,7 @@ export class Daemon {
   private stopScreen(c: Client) {
     c.screen?.stop()
     c.screen = undefined
+    c.stamped = false
     if (this.viewer === c) {
       this.viewer = undefined
       this.input.stop()

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Stop
 
 object Icons {
@@ -38,4 +39,5 @@ object Icons {
     val back10 = Rounded.Replay10
     val skip10 = Rounded.Forward10
     val full = Rounded.Fullscreen
+    val turn = Rounded.ScreenRotation
 }

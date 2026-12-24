@@ -8,6 +8,11 @@ import { OpError } from './protocol.ts'
 
 const shell = (...args: string[]) => run('qs', ['-c', 'me-shell', 'ipc', 'call', ...args])
 
+export const isAwake = async () => (await shell('idle', 'isInhibited')) === 'true'
+export async function setAwake(on: boolean) {
+  if ((await isAwake()) !== on) await shell('idle', 'inhibit') // me-shell hanya punya toggle
+}
+
 /** Menahan suspend otomatis dan suspend saat lid ditutup. Lock dan layar mati tetap berjalan. */
 export class Standby {
   private child?: ChildProcess
@@ -77,6 +82,26 @@ async function openAntigravity(arg: unknown) {
   throw new OpError('timeout', 'Jendela Antigravity belum muncul setelah 20 detik')
 }
 
+/** Nama dari daftar `sites`, atau alamat http(s). Selain itu ditolak, supaya tidak terbaca sebagai opsi Firefox. */
+export function siteUrl(arg: unknown): string {
+  const known = config.sites.find(s => s.name === arg)
+  const text = known?.url ?? String(arg ?? '').trim()
+  let url: URL | undefined
+  try { url = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(text) ? text : `https://${text}`) } catch { /* ditolak di bawah */ }
+  if (!url || !/^https?:$/.test(url.protocol) || !url.hostname.includes('.')) throw new OpError('bad', 'Alamat situs tidak valid')
+  return url.href
+}
+
+async function openSite(arg: unknown) {
+  await launch('firefox', siteUrl(arg))
+  for (let i = 0; i < 20; i++) {
+    const win = (await windows()).find(w => /firefox/i.test(w.class))
+    if (win) return focusWindow(win.address)
+    await new Promise(r => setTimeout(r, 500))
+  }
+  throw new OpError('timeout', 'Firefox belum muncul setelah 10 detik')
+}
+
 const percent = (v: unknown, min: number) => {
   if (typeof v !== 'number' || !Number.isFinite(v)) throw new OpError('bad', 'Nilai tidak valid')
   return Math.round(Math.min(100, Math.max(min, v)))
@@ -86,10 +111,7 @@ const percent = (v: unknown, min: number) => {
 export function makeActions(standby: Standby): Record<string, (arg: unknown) => unknown> {
   return {
     lock: () => shell('lock', 'lock'),
-    awake: async on => {
-      const now = (await shell('idle', 'isInhibited')) === 'true'
-      if (now !== (on === true)) await shell('idle', 'inhibit') // me-shell hanya punya toggle
-    },
+    awake: on => setAwake(on === true),
     standby: on => standby.set(on === true),
     volume: v => run('wpctl', ['set-volume', '@DEFAULT_AUDIO_SINK@', `${percent(v, 0)}%`]),
     mute: () => run('wpctl', ['set-mute', '@DEFAULT_AUDIO_SINK@', 'toggle']),
@@ -104,6 +126,7 @@ export function makeActions(standby: Standby): Record<string, (arg: unknown) => 
       }, 800)
     },
     firefox: () => launch('firefox'),
+    site: openSite,
     kitty: () => launch('kitty'),
     antigravity: openAntigravity,
   }

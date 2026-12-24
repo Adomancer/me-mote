@@ -8,9 +8,11 @@
 //                  { t: "live", sessions }           ringkasan sesi yang hidup di daemon
 //                  { t: "look", look }               palet dan wallpaper me-shell berubah
 //                  { t: "screen", state, message? } | { t: "term", state }
+//                  { t: "nonton", state: "taken" | "error", message? }
 // Biner: byte pertama = kanal
-export const CH_VIDEO = 1 // daemon -> HP: [1][flag: 1 = keyframe][H.264 Annex-B]
+export const CH_VIDEO = 1 // daemon -> HP: [1][flag: 1 = keyframe, 2 = ada waktu][waktu, 8 byte mikrodetik][H.264 Annex-B]
 export const CH_TERM = 2 // dua arah: [2][byte terminal]
+export const CH_AUDIO = 3 // daemon -> HP: [3][waktu, 8 byte mikrodetik][PCM 48 kHz stereo s16le]
 
 export type ItemKind = 'user' | 'text' | 'thinking' | 'tool' | 'info' | 'error'
 export interface Item {

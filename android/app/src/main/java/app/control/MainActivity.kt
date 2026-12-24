@@ -71,6 +71,7 @@ import app.control.home.HomeScreen
 import app.control.laptop.ControlScreen
 import app.control.net.Link
 import app.control.net.OpException
+import app.control.nonton.NontonScreen
 import app.control.pairing.PairLink
 import app.control.pairing.PairPanel
 import app.control.pairing.PairingHelp
@@ -94,7 +95,7 @@ import kotlinx.coroutines.flow.first
 
 private const val LOCK_AFTER = 60_000L
 
-enum class Page { Home, Sessions, Chat, Terminal, Screen, Remote, Control }
+enum class Page { Home, Sessions, Chat, Terminal, Screen, Nonton, Remote, Control }
 
 class MainActivity : FragmentActivity() {
     private var unlocked by mutableStateOf(false)
@@ -104,7 +105,7 @@ class MainActivity : FragmentActivity() {
     private var prompting = false
     private var home by mutableStateOf(true)
 
-    /** Diisi halaman Remote: tombol volume HP mengatur suara laptop. */
+    /** Diisi halaman Remote dan Nonton: tombol volume HP mengatur suara laptop. */
     private var volumeKeys: ((Int) -> Unit)? = null
 
     private fun volumeStep(code: Int) = when (code) { KeyEvent.KEYCODE_VOLUME_UP -> 1; KeyEvent.KEYCODE_VOLUME_DOWN -> -1; else -> 0 }
@@ -199,7 +200,8 @@ class MainActivity : FragmentActivity() {
         val conn = app.conn
         val claude = app.claude
         val link by conn.link.collectAsStateWithLifecycle()
-        val stack = remember { mutableStateListOf(Page.Home) }
+        // App sempat terkunci selagi suara laptop diputar: kembali ke halamannya
+        val stack = remember { mutableStateListOf(Page.Home).apply { if (app.player.active) add(Page.Nonton) } }
         val sheet = remember { SheetState() }
         var notice by remember { mutableStateOf<String?>(null) }
         val onError: (String) -> Unit = { notice = it }
@@ -208,6 +210,7 @@ class MainActivity : FragmentActivity() {
         fun go(p: Page) { if (stack.last() != p) stack += p }
         fun back() {
             if (stack.last() == Page.Chat) claude.leave()
+            if (stack.last() == Page.Nonton) app.player.stop()
             if (stack.size > 1) stack.removeAt(stack.lastIndex)
         }
 
@@ -247,6 +250,7 @@ class MainActivity : FragmentActivity() {
                         Page.Home -> Modifier.navigationBarsPadding().imePadding()
                         Page.Chat, Page.Control -> Modifier.statusBarsPadding().imePadding()
                         Page.Screen -> if (land) Modifier.imePadding() else Modifier.systemBarsPadding().imePadding()
+                        Page.Nonton -> Modifier.imePadding()
                         else -> Modifier.systemBarsPadding().imePadding()
                     }
                     Box(Modifier.fillMaxSize().background(palette.bg).then(pad)) {
@@ -261,19 +265,20 @@ class MainActivity : FragmentActivity() {
                             }
                             Page.Terminal -> TerminalScreen(::back, onError)
                             Page.Screen -> ScreenScreen(::back, onError)
+                            Page.Nonton -> NontonScreen(::back, onError) { volumeKeys = it }
                             Page.Remote -> RemoteScreen(::back, onError) { volumeKeys = it }
                             Page.Control -> ControlScreen(::back, onError, ::askNotifications) { go(Page.Screen) }
                         }
                     }
                 }
-                Immersive(page == Page.Screen && LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE)
+                Immersive(page == Page.Nonton || page == Page.Screen && LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE)
             }
             SheetHost(sheet)
             Notice(notice) { notice = null }
         }
     }
 
-    /** Layar laptop memakai seluruh layar HP saat landscape. */
+    /** Layar laptop memakai seluruh layar HP saat landscape, dan selalu di halaman Nonton. */
     @Composable
     private fun Immersive(on: Boolean) {
         val view = androidx.compose.ui.platform.LocalView.current

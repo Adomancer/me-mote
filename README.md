@@ -25,6 +25,7 @@ It is the pocket companion to [me-shell](https://github.com/Adomancer/me-shell).
 | --- | --- |
 | **Home** (Beranda) | Recent snapshot of the laptop screen, quick toggles, volume, and open windows |
 | **Screen** (Layar) | Live H.264 video. Tap to click, hold to right-click, pinch to zoom, plus a trackpad |
+| **Watch** (Nonton) | Moves the laptop's video and sound to the phone, in sync. Mutes and darkens the laptop, opens streaming sites, and keeps the sound going with the phone screen off |
 | **Remote** | Trackpad, keyboard, and playback controls with no video stream. The phone's volume keys change the laptop's volume, and the phone dims itself while you watch |
 | **Terminal** | A tmux session that survives disconnects and can be opened on the laptop too |
 | **Claude** | Start or resume Claude Code sessions, read them as a document, and approve or deny each action |
@@ -47,7 +48,8 @@ It is the pocket companion to [me-shell](https://github.com/Adomancer/me-shell).
 
 ```
 Android app  ── WebSocket over Tailscale ──>  daemon on the laptop
-(Kotlin, Compose)                             ├─ screen    wf-recorder → ffmpeg → H.264
+(Kotlin, Compose)                             ├─ screen    wf-recorder → H.264
+                                              ├─ sound     PipeWire monitor → parec → PCM
                                               ├─ input     Go helper → /dev/uinput
                                               ├─ terminal  node-pty → tmux
                                               ├─ media     playerctl (MPRIS)
@@ -71,7 +73,7 @@ The app was first called Control, so the command, the service, and the config fo
 
 - Hyprland, PipeWire, and systemd
 - Node 22.18 or newer at `/usr/bin/node`, and Go
-- `wf-recorder`, `ffmpeg`, `grim`, `wl-clipboard`, `tmux`, `playerctl`, `brightnessctl`, and ImageMagick 7
+- `wf-recorder`, `grim`, `wl-clipboard`, `tmux`, `playerctl`, `brightnessctl`, and ImageMagick 7
 - Write access to `/dev/uinput`, and a US keyboard layout for typing
 - JDK and Android SDK 37 to build the app
 - Tailscale on both devices, signed in to the same account
@@ -133,6 +135,7 @@ Optional, in `~/.config/control/config.json`. Restart the service after changing
 | `projectsDir` | `~/Documents/project` |
 | `claudePath` | `~/.local/bin/claude` |
 | `antigravityPath` | `/opt/antigravity-ide-Linux/antigravity-ide` |
+| `sites` | Shortcuts on the Watch page, as `[{"name": "YouTube", "url": "https://www.youtube.com"}]`. Replaces the built-in list |
 
 Write full paths; `~` is not expanded in this file.
 
@@ -152,6 +155,8 @@ The Claude page uses the Claude Code login on the laptop, for your own use only.
 - **Laptop unreachable:** check that it is on, awake, and shows up in `tailscale status` on both sides.
 - **Laptop suspends by itself:** turn on Siaga. It also blocks suspending from the laptop itself.
 - **Screen stays black:** check the log. The encoder falls back from NVENC to software when NVENC fails.
+- **Sound stops and the video pauses while watching:** the phone was unreachable for 30 seconds. The laptop's speaker and brightness are put back at the same time.
+- **Mobile data runs out fast:** Watch uses up to 4.3 GB an hour on Tajam and 1.6 GB on Hemat.
 - **Full-screen button does nothing:** it sends the `F` key, so click the video once first.
 - **Clipboard changes while typing:** text outside ASCII, such as é or emoji, is typed by pasting it.
 
