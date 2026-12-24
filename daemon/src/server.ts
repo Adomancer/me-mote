@@ -105,6 +105,7 @@ export class Daemon {
       },
       notify: n => this.broadcast({ t: 'notify', ...n }),
       live: () => this.broadcast({ t: 'live', sessions: this.claude.live() }),
+      open: () => [...this.clients].some(c => c.device && !c.quiet),
     }, queryFn, external)
     this.timers.push(setInterval(() => this.ping(), PING_EVERY))
   }

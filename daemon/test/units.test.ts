@@ -3,6 +3,7 @@ import { parseMedia } from '../src/media.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { siteUrl } from '../src/actions.ts'
+import { Claude, type QueryFn } from '../src/claude.ts'
 import { CaptureClock, RtpH264 } from '../src/rtp.ts'
 import { Nonton, type Laptop } from '../src/nonton.ts'
 import { cleanUserText, describeTool, ItemBuilder, pickAlways } from '../src/items.ts'
@@ -121,4 +122,22 @@ test('nonton: daemon baru memulihkan sisa daemon lama, video dijeda dulu, yang g
   assert.equal(s.muted, false)
   assert.equal(s.log[0], 'jeda')
   assert.equal(s.log.at(-1), 'bunyi')
+})
+
+test('claude: proses yang menganggur ditutup lebih cepat saat app di HP tidak dibuka, yang bekerja tidak', async () => {
+  let open = true
+  const fake = (({ prompt }: { prompt: AsyncIterable<{ message: { content: string } }> }) => Object.assign((async function* () {
+    for await (const m of prompt) if (m.message.content === 'cepat') yield { type: 'result', subtype: 'success', result: '', uuid: 'r' }
+  })(), { close: () => {} })) as unknown as QueryFn
+  const c = new Claude({ event: () => {}, notify: () => {}, live: () => {}, open: () => open }, fake, () => new Map())
+  const done = c.create('/tmp'), busy = c.create('/tmp')
+  c.send(done.id, 'cepat', false)
+  c.send(busy.id, 'lama', false)
+  while (done.meta.state !== 'idle') await new Promise(r => setTimeout(r, 5))
+  const later = Date.now() + 11 * 60_000
+  c.reap(later)
+  assert.equal(done.running, true)
+  open = false
+  c.reap(later)
+  assert.deepEqual([done.running, busy.running], [false, true])
 })

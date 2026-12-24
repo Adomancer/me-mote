@@ -17,6 +17,7 @@ const MODES = ['default', 'acceptEdits', 'plan', 'auto']
 const MAX_ITEMS = 400
 const MAX_REPLAY = 2000
 const IDLE_CLOSE = 30 * 60_000
+const AWAY_CLOSE = 10 * 60_000 // app di HP tidak dibuka: jangan membebani laptop
 const DELTA_MS = 60
 
 export type QueryFn = (args: Parameters<typeof query>[0]) => Query
@@ -25,6 +26,8 @@ export interface Hooks {
   event(s: Session, ev: SeqEvent): void
   notify(n: Notify): void
   live(): void
+  /** Ada HP yang sedang membuka app. */
+  open?(): boolean
 }
 
 /** Antrean pesan user yang dibaca SDK selama proses Claude hidup. */
@@ -399,9 +402,10 @@ export class Claude {
     setInterval(() => this.reap(), 60_000).unref()
   }
 
-  private reap(now = Date.now()) {
+  reap(now = Date.now()) {
+    const limit = this.hooks.open?.() === false ? AWAY_CLOSE : IDLE_CLOSE
     for (const s of this.sessions.values())
-      if (s.running && s.meta.state === 'idle' && now - s.lastActive > IDLE_CLOSE) s.close()
+      if (s.running && s.meta.state === 'idle' && now - s.lastActive > limit) s.close()
   }
 
   projects() {
