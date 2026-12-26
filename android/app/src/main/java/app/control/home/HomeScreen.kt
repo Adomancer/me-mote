@@ -93,6 +93,7 @@ fun HomeScreen(go: (Page) -> Unit, onError: (String) -> Unit) {
     val p = palette
     val link by conn.link.collectAsStateWithLifecycle()
     val live by conn.live.collectAsStateWithLifecycle()
+    val features by conn.features.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val owner = LocalLifecycleOwner.current
     var status by remember { mutableStateOf<Status?>(null) }
@@ -178,7 +179,7 @@ fun HomeScreen(go: (Page) -> Unit, onError: (String) -> Unit) {
                         Tile("Terminal", "Sesi hp", Modifier.weight(1f)) { go(Page.Terminal) }
                     }
                     Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Tile("Claude", if (asking > 0) "Butuh izin" else if (live.any { it.state == "running" }) "Bekerja" else "Santai", Modifier.weight(1f), hot = asking > 0) { go(Page.Sessions) }
+                        if ("claude" in features) Tile("Claude", if (asking > 0) "Butuh izin" else if (live.any { it.state == "running" }) "Bekerja" else "Santai", Modifier.weight(1f), hot = asking > 0) { go(Page.Sessions) }
                         Tile("Kendali", "Daya, app", Modifier.weight(1f)) { go(Page.Control) }
                     }
 

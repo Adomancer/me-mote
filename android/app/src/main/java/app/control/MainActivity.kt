@@ -225,7 +225,8 @@ class MainActivity : FragmentActivity() {
                 LaunchedEffect(Unit) { while (stack.size > 1) stack.removeAt(stack.lastIndex) }
                 PairingHelp()
             } else {
-                LaunchedEffect(Unit) { if (WatchService.enabled(app)) askNotifications() }
+                val features by conn.features.collectAsStateWithLifecycle()
+                LaunchedEffect("claude" in features) { if (WatchService.enabled(app)) askNotifications() }
                 LaunchedEffect(openRequest) {
                     val (s, cwd) = openRequest ?: return@LaunchedEffect
                     conn.link.first { it == Link.Online }

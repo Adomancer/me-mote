@@ -4,7 +4,7 @@
 
 # me-mote
 
-Control a Hyprland laptop from an Android phone: see and touch its screen, use the phone as a trackpad from bed, open a terminal, or answer Claude Code while you are out.
+Control a Hyprland laptop from an Android phone: see and touch its screen, use the phone as a trackpad from bed, watch its video on the phone, or open a terminal.
 
 [Features](#features) · [How it works](#how-it-works) · [Install](#install) · [Commands](#commands) · [Security](#security) · [Troubleshooting](#troubleshooting)
 
@@ -28,7 +28,6 @@ It is the pocket companion to [me-shell](https://github.com/Adomancer/me-shell).
 | **Watch** (Nonton) | Moves the laptop's video and sound to the phone, in sync. Mutes and darkens the laptop, opens streaming sites, and keeps the sound going with the phone screen off |
 | **Remote** | Trackpad, keyboard, and playback controls with no video stream. The phone's volume keys change the laptop's volume, and the phone dims itself while you watch |
 | **Terminal** | A tmux session that survives disconnects and can be opened on the laptop too |
-| **Claude** | Start or resume Claude Code sessions, read them as a document, and approve or deny each action |
 | **Controls** (Kendali) | Battery, volume, brightness, lock, suspend, and launching apps |
 
 <div align="center">
@@ -40,9 +39,12 @@ It is the pocket companion to [me-shell](https://github.com/Adomancer/me-shell).
 </div>
 
 - **Works away from home** through Tailscale, on Wi-Fi or mobile data, with no ports open to the internet.
-- **Notifications** when Claude needs permission or finishes.
 - **Remote standby** (Siaga) keeps the laptop from suspending, including when the lid is closed.
 - **Quiet in the background:** the screen stream stops when you leave the app.
+
+### Optional: Claude Code
+
+Off by default, and the app shows no trace of it until you run `control claude on` on the laptop. It adds a page to start or resume Claude Code sessions, read them as a document, and approve or deny each action, plus notifications when Claude needs permission or finishes.
 
 ## How it works
 
@@ -54,7 +56,7 @@ Android app  ── WebSocket over Tailscale ──>  daemon on the laptop
                                               ├─ terminal  node-pty → tmux
                                               ├─ media     playerctl (MPRIS)
                                               ├─ system    hyprctl, wpctl, brightnessctl, me-shell
-                                              └─ Claude    Claude Agent SDK
+                                              └─ Claude    Claude Agent SDK (optional)
 ```
 
 | Folder | Contents |
@@ -79,7 +81,7 @@ The app was first called Control, so the command, the service, and the config fo
 - Tailscale on both devices, signed in to the same account
 - Android 11 or newer
 
-Optional: me-shell for locking, keeping the screen awake, colors, and wallpaper; Claude Code for the Claude page.
+Optional: me-shell for locking, keeping the screen awake, colors, and wallpaper; [Claude Code](#optional-claude-code) for the Claude page.
 
 ### Laptop
 
@@ -122,6 +124,7 @@ To try it over a cable without Tailscale, run `adb reverse tcp:8765 tcp:8765`, t
 | `control status` | Show whether phones may connect, whether Siaga is on, and which phones are connected |
 | `control on`, `control off` | Allow or block phone connections. Phones stay paired. While off, Siaga stops holding off suspend |
 | `control standby on\|off` | Turn Siaga on or off from the laptop |
+| `control claude on\|off` | Show or hide the Claude page on the phone. Turning it off closes sessions started from the phone |
 | `control pair` | Show a pairing QR code. It works once and expires after 5 minutes |
 | `control devices` | List paired phones |
 | `control revoke <id\|all>` | Remove access. A connected phone in use is dropped within about 20 seconds |
@@ -185,3 +188,7 @@ A mote is a tiny speck. The laptop's pointer lets go of its tail, and the loose 
 ## Credits
 
 [Space Grotesk](https://github.com/floriankarsten/space-grotesk) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) under the SIL Open Font License, and [xterm.js](https://github.com/xtermjs/xterm.js) under the MIT License. The license texts are in `licenses/` and `term/` under `android/app/src/main/assets`.
+
+## License
+
+[GPL-3.0](LICENSE)

@@ -1,9 +1,10 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { WebSocket } from 'ws'
 
 process.env.CONTROL_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'control-test-'))
+writeFileSync(join(process.env.CONTROL_CONFIG_DIR, 'state.json'), '{"claude":true}')
 
 export type Json = Record<string, any>
 

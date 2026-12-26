@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
-import { mkdirSync, renameSync, rmSync, watch, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync, rmSync, watch, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { WebSocketServer, type WebSocket } from 'ws'
@@ -33,6 +33,8 @@ function stamp(at = now()): Buffer {
 }
 
 type Msg = Record<string, unknown>
+
+const CLAUDE_OPS = new Set(['sessions', 'new', 'fork', 'open', 'send', 'answer', 'stop', 'mode', 'model', 'commands', 'close'])
 
 class Client {
   device?: Device
@@ -89,6 +91,8 @@ export class Daemon {
   readonly nonton: Nonton
   /** Boleh disambungi HP. Diatur dari laptop: `control on|off`. */
   private remote = true
+  /** Halaman Claude di HP, opsional: `control claude on|off`. */
+  private claudeOn = readState().claude
   private statusFile?: string
   private unfollow = () => {}
   private clients = new Set<Client>()
@@ -127,7 +131,12 @@ export class Daemon {
 
   private applyState() {
     try {
-      const { remote } = readState()
+      const { remote, claude } = readState()
+      if (claude !== this.claudeOn) {
+        this.claudeOn = claude
+        if (!claude) this.claude.closeAll()
+        for (const c of this.clients) c.ws.terminate() // HP menyambung lagi sendiri dan menerima daftar fitur baru
+      }
       if (remote !== this.remote) {
         this.remote = remote
         console.log(remote ? 'Sambungan HP dinyalakan' : 'Sambungan HP dimatikan dari laptop')
@@ -238,7 +247,12 @@ export class Daemon {
   }
 
   private hello(c: Client) {
-    return { name: config.name, device: c.device!.id, sessions: this.claude.live(), look: look() }
+    return { name: config.name, device: c.device!.id, sessions: this.claude.live(), look: look(), features: this.features() }
+  }
+
+  /** Bagian app yang hanya tampil kalau laptop ini memakainya. */
+  private features() {
+    return [...(this.claudeOn ? ['claude'] : []), ...(existsSync(config.antigravityPath) ? ['antigravity'] : [])]
   }
 
   private authenticate(c: Client, m: Msg) {
@@ -273,6 +287,7 @@ export class Daemon {
 
   private async op(c: Client, m: Msg): Promise<unknown> {
     const { claude } = this
+    if (!this.claudeOn && CLAUDE_OPS.has(String(m.op))) throw new OpError('off', 'Claude tidak diaktifkan di laptop. Jalankan: control claude on')
     switch (m.op) {
       case 'projects': return claude.projects()
       case 'sessions': return claude.list(m.dir)

@@ -68,6 +68,8 @@ fun ControlScreen(onBack: () -> Unit, onError: (String) -> Unit, askNotification
     val sheet = LocalSheet.current
     val link by conn.link.collectAsStateWithLifecycle()
     val online = link == Link.Online
+    val features by conn.features.collectAsStateWithLifecycle()
+    val claude = "claude" in features
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<Status?>(null) }
     var opening by remember { mutableStateOf(false) }
@@ -120,8 +122,8 @@ fun ControlScreen(onBack: () -> Unit, onError: (String) -> Unit, askNotification
             }
 
             Text("Buka di laptop", Modifier.padding(top = 32.dp, bottom = 12.dp), style = Type.ask)
-            Row(
-                Modifier.fillMaxWidth().clickable(enabled = online && !opening, role = Role.Button) {
+            if ("antigravity" in features) Row(
+                Modifier.fillMaxWidth().padding(bottom = 10.dp).clickable(enabled = online && !opening, role = Role.Button) {
                     sheet.content = { ProjectPick { pr ->
                         sheet.hide(); opening = true
                         scope.launch {
@@ -138,7 +140,7 @@ fun ControlScreen(onBack: () -> Unit, onError: (String) -> Unit, askNotification
                 }
                 if (opening) Working()
             }
-            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Pill("Firefox", { act("firefox") }, Modifier.weight(1f), enabled = online, bg = p.tile)
                 Pill("Kitty", { act("kitty") }, Modifier.weight(1f), enabled = online, bg = p.tile)
             }
@@ -146,7 +148,8 @@ fun ControlScreen(onBack: () -> Unit, onError: (String) -> Unit, askNotification
             Text("Saat ditinggal", Modifier.padding(top = 32.dp, bottom = 4.dp), style = Type.ask)
             Toggle("Siaga remote", "Tidak suspend sendiri, juga saat lid ditutup", s.standby, online) { act("standby", JsonPrimitive(it)) }
             Toggle("Layar tetap menyala", "Tidak mengunci atau mematikan layar sendiri", s.awake, online) { act("awake", JsonPrimitive(it)) }
-            Toggle("Kabari lewat notifikasi", "Tetap terhubung di latar belakang", watch, true) {
+            // Hanya Claude yang mengirim notifikasi
+            if (claude) Toggle("Kabari lewat notifikasi", "Tetap terhubung di latar belakang", watch, true) {
                 watch = it
                 app.prefs.edit { putBoolean("watch", it) }
                 if (it) askNotifications()
@@ -155,7 +158,7 @@ fun ControlScreen(onBack: () -> Unit, onError: (String) -> Unit, askNotification
             Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Pill(if (s.locked) "Terkunci" else "Kunci", { act("lock") }, Modifier.weight(1f), enabled = online && !s.locked, bg = p.tile)
                 Pill("Suspend", {
-                    sheet.confirm("Suspend laptop?", "Claude ikut berhenti, dan laptop baru bisa dijangkau lagi setelah dibangunkan langsung.", "Suspend") { act("suspend") }
+                    sheet.confirm("Suspend laptop?", (if (claude) "Claude ikut berhenti, dan laptop" else "Laptop") + " baru bisa dijangkau lagi setelah dibangunkan langsung.", "Suspend") { act("suspend") }
                 }, Modifier.weight(1f), enabled = online, bg = p.tile)
             }
             Text(

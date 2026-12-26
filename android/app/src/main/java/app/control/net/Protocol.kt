@@ -104,7 +104,7 @@ data class Live(
 )
 
 @Serializable
-data class Hello(val name: String, val sessions: List<Live> = emptyList(), val token: String? = null, val look: Look? = null)
+data class Hello(val name: String, val sessions: List<Live> = emptyList(), val token: String? = null, val look: Look? = null, val features: Set<String> = emptySet())
 
 @Serializable
 data class Snapshot(

@@ -40,6 +40,11 @@ switch (cmd) {
     saveState({ standby: arg === 'on' })
     console.log(`Siaga ${arg === 'on' ? 'menyala' : 'mati'}${arg === 'on' && !readState().remote ? ', berlaku setelah: control on' : ''}`)
     break
+  case 'claude':
+    if (arg !== 'on' && arg !== 'off') { console.error('Pakai: control claude on|off'); process.exit(1) }
+    saveState({ claude: arg === 'on' })
+    console.log(arg === 'on' ? 'Halaman Claude tampil di HP' : 'Halaman Claude disembunyikan dari HP')
+    break
   case 'status': {
     let live: { phones: string[]; holding: boolean } | undefined
     try { live = JSON.parse(readFileSync(statusFile, 'utf8')) } catch { /* daemon tidak jalan */ }
@@ -47,6 +52,7 @@ switch (cmd) {
     console.log(`Daemon        ${live ? 'jalan' : 'tidak jalan'}`)
     console.log(`Sambungan HP  ${s.remote ? 'menyala' : 'mati'}`)
     console.log(`Siaga         ${!s.standby ? 'mati' : live?.holding ? 'menyala, laptop tidak bisa suspend' : 'menyala, tapi sedang tidak menahan suspend'}`)
+    console.log(`Claude        ${s.claude ? 'menyala' : 'mati'}`)
     console.log(`Tersambung    ${live?.phones.join(', ') || 'tidak ada'}`)
     break
   }
@@ -72,6 +78,6 @@ switch (cmd) {
     console.log(`${revoke(arg)} perangkat dicabut`)
     break
   default:
-    console.log('Pakai: control status | on | off | standby on|off | pair [--usb] | devices | revoke <id|all>')
+    console.log('Pakai: control status | on | off | standby on|off | claude on|off | pair [--usb] | devices | revoke <id|all>')
     process.exit(cmd ? 1 : 0)
 }

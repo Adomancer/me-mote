@@ -45,8 +45,15 @@ class Notifier(private val app: App) {
     private val asking = mutableSetOf<String>()
 
     fun start() {
-        nm.createNotificationChannel(NotificationChannel(CH_ALERT, "Claude", NotificationManager.IMPORTANCE_HIGH))
-        nm.createNotificationChannel(NotificationChannel(CH_WATCH, "Koneksi laptop", NotificationManager.IMPORTANCE_MIN))
+        app.scope.launch {
+            app.conn.features.collect { f ->
+                if ("claude" in f) {
+                    nm.createNotificationChannel(NotificationChannel(CH_ALERT, "Claude", NotificationManager.IMPORTANCE_HIGH))
+                    nm.createNotificationChannel(NotificationChannel(CH_WATCH, "Koneksi laptop", NotificationManager.IMPORTANCE_MIN))
+                }
+                if (app.foreground) WatchService.sync(app)
+            }
+        }
         app.scope.launch {
             app.conn.frames.collect { f ->
                 when (f.t) {
@@ -132,7 +139,8 @@ class WatchService : Service() {
         .build()
 
     companion object {
-        fun enabled(app: App) = app.prefs.getBoolean("watch", true)
+        /** Koneksi latar belakang hanya untuk notifikasi Claude. */
+        fun enabled(app: App) = "claude" in app.conn.features.value && app.prefs.getBoolean("watch", true)
 
         /** Samakan service dengan setelan. Hanya dipanggil saat app di depan. */
         fun sync(app: App) {

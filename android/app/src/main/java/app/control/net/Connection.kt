@@ -27,6 +27,7 @@ import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import androidx.core.content.edit
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
@@ -48,6 +49,10 @@ class Connection(context: Context, private val store: ServerStore, private val s
 
     private val _link = MutableStateFlow(Link.Unpaired)
     val link: StateFlow<Link> = _link
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    /** Bagian opsional yang dipakai laptop ini ("claude", "antigravity"). Diingat supaya tampilan tidak berubah saat laptop mati. */
+    private val _features = MutableStateFlow<Set<String>>(prefs.getStringSet("features", null)?.toSet() ?: emptySet())
+    val features: StateFlow<Set<String>> = _features
     private val _live = MutableStateFlow<List<Live>>(emptyList())
     val live: StateFlow<List<Live>> = _live
     private val _frames = MutableSharedFlow<Frame>(extraBufferCapacity = 4096)
@@ -168,15 +173,22 @@ class Connection(context: Context, private val store: ServerStore, private val s
         server = null
         drop()
         _live.value = emptyList()
+        useFeatures(emptySet())
         _link.value = Link.Unpaired
     }
 
     private fun online(h: Hello) {
         attempts = 0
         _live.value = h.sessions
+        useFeatures(h.features)
         _link.value = Link.Online
         watchPulse()
         _hello.tryEmit(h)
+    }
+
+    private fun useFeatures(f: Set<String>) {
+        prefs.edit { putStringSet("features", f) }
+        _features.value = f
     }
 
     private fun lost(ws: WebSocket?) {
