@@ -66,12 +66,29 @@ Android app  ── WebSocket over Tailscale ──>  daemon on the laptop
 | `daemon/` | Laptop server. Node running TypeScript directly, no build step |
 | `input-helper/` | Virtual mouse and keyboard, in Go |
 | `android/` | The app |
-| `systemd/`, `bin/` | User service and the `control` command |
+| `systemd/`, `bin/`, `scripts/` | User service, the `control` command, and the installer |
 | `branding/` | Logo files and [how to use them](branding/README.md) |
 
 The app was first called Control, so the command, the service, and the config folder still use that name.
 
 ## Install
+
+One line on the laptop, on Fedora or Arch:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Adomancer/me-mote/main/scripts/install.sh | bash
+```
+
+It installs the packages below, allows the virtual mouse and keyboard, sets up the `control` command and its service, and turns on Tailscale. Running it again is safe. If you use me-shell, pick **Phone remote** in its installer or run `me-shell remote` instead.
+
+Then sign in with `sudo tailscale up` and continue with [Phone](#phone).
+
+To update or remove it later (`me-shell update` updates both):
+
+```sh
+bash ~/.local/share/me-mote/scripts/install.sh update
+bash ~/.local/share/me-mote/scripts/install.sh uninstall
+```
 
 ### Requirements
 
@@ -85,7 +102,7 @@ The app was first called Control, so the command, the service, and the config fo
 
 Optional: me-shell for locking, keeping the screen awake, colors, and wallpaper; [Claude Code](#optional-claude-code) for the Claude page.
 
-### Laptop
+### Laptop, by hand
 
 Run these from the repository folder:
 
@@ -93,7 +110,7 @@ Run these from the repository folder:
 sudo systemctl enable --now tailscaled
 sudo tailscale up
 
-(cd daemon && npm ci)
+(cd daemon && npm ci --omit=optional)
 (cd input-helper && go build -o input-helper .)
 
 mkdir -p ~/.local/bin ~/.config/systemd/user
@@ -103,7 +120,7 @@ systemctl --user daemon-reload
 systemctl --user enable --now control-daemon
 ```
 
-Check uinput access with `test -w /dev/uinput && echo ok`. Without it, the trackpad and keyboard do nothing.
+Check uinput access with `test -w /dev/uinput && echo ok`. Without it, the trackpad and keyboard do nothing. The installer adds a udev rule for this.
 
 ### Phone
 
