@@ -96,9 +96,9 @@ bash ~/.local/share/me-mote/scripts/install.sh uninstall
 - Node 22.18 or newer at `/usr/bin/node`, and Go
 - `wf-recorder`, `grim`, `wl-clipboard`, `tmux`, `playerctl`, `brightnessctl`, and ImageMagick 7
 - Write access to `/dev/uinput`, and a US keyboard layout for typing
-- JDK and Android SDK 37 to build the app
 - Tailscale on both devices, signed in to the same account
 - Android 11 or newer
+- JDK and Android SDK 37, only to build the app yourself
 
 Optional: me-shell for locking, keeping the screen awake, colors, and wallpaper; [Claude Code](#optional-claude-code) for the Claude page.
 
@@ -125,16 +125,19 @@ Check uinput access with `test -w /dev/uinput && echo ok`. Without it, the track
 ### Phone
 
 1. Install Tailscale and sign in with the same account.
-2. Turn on USB debugging, connect the phone, then build and install:
-
-   ```sh
-   (cd android && ./gradlew assembleRelease)
-   adb install -r android/app/build/outputs/apk/release/app-release.apk
-   ```
-
+2. Download [me-mote.apk](https://github.com/Adomancer/me-mote/releases/latest/download/me-mote.apk) on the phone and open it. Android asks you to allow installs from your browser the first time.
 3. Run `control pair` on the laptop and scan the QR code with the phone's camera.
 
 To try it over a cable without Tailscale, run `adb reverse tcp:8765 tcp:8765`, then `control pair --usb`, and open the printed link on the phone.
+
+To build the app yourself, connect the phone with USB debugging on and run:
+
+```sh
+(cd android && ./gradlew assembleRelease)
+adb install -r android/app/build/outputs/apk/release/app-release.apk
+```
+
+Your build is signed with your own debug key, so uninstall the downloaded app first, then pair again.
 
 ## Commands
 
@@ -173,7 +176,7 @@ A paired phone has full access to the laptop: it can type, run commands, and see
 - The daemon listens only on localhost and the Tailscale address.
 - The laptop stores only hashes of access tokens. The phone encrypts its token with Android Keystore.
 - The app is locked behind fingerprint, face, or PIN.
-- Release builds are signed with the local debug key. Use your own key before sharing an APK.
+- Every released APK is signed with the same key. `apksigner verify --print-certs me-mote.apk` should show this SHA-256 digest: `e81c3b885c5b85902b50bd08a40b756d762e1c1d81ab50fe33539afdbdf1ff88`
 
 The Claude page uses the Claude Code login on the laptop, for your own use only. To use an API key instead, set `ANTHROPIC_API_KEY` with `systemctl --user edit control-daemon`.
 
@@ -194,6 +197,8 @@ The Claude page uses the Claude Code login on the laptop, for your own use only.
 (cd daemon && npm run check && npm test)
 (cd android && ./gradlew testDebugUnitTest lintDebug assembleRelease)
 ```
+
+Release builds use the key described by `~/.config/me-mote-signing/signing.properties` (or the file in `ME_MOTE_SIGNING`), and the debug key when there is none. Raise `versionCode` and `versionName` for each release.
 
 ## Logo
 
