@@ -198,7 +198,13 @@ The Claude page uses the Claude Code login on the laptop, for your own use only.
 (cd android && ./gradlew testDebugUnitTest lintDebug assembleRelease)
 ```
 
-Release builds use the key described by `~/.config/me-mote-signing/signing.properties` (or the file in `ME_MOTE_SIGNING`), and the debug key when there is none. Raise `versionCode` and `versionName` for each release.
+Release builds use the key described by `~/.config/me-mote-signing/signing.properties` (or the file in `ME_MOTE_SIGNING`), and the debug key when there is none.
+
+To publish a release, raise `versionCode` and `versionName` in `android/app/build.gradle.kts`, commit, then push a matching tag. GitHub Actions builds, signs, and publishes the APK:
+
+```sh
+git tag v0.2.0 && git push origin main v0.2.0
+```
 
 ## Logo
 

@@ -1,0 +1,67 @@
+# Tag v* membangun, menandatangani, dan menerbitkan APK. Dijalankan manual: sama, tapi tidak diterbitkan.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: release
+    env:
+      CERT: e81c3b885c5b85902b50bd08a40b756d762e1c1d81ab50fe33539afdbdf1ff88
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Check that the tag matches versionName
+        if: github.ref_type == 'tag'
+        run: grep -qF "versionName = \"${GITHUB_REF_NAME#v}\"" android/app/build.gradle.kts
+
+      - name: Test
+        working-directory: android
+        run: ./gradlew testDebugUnitTest lintDebug
+
+      - name: Build and sign
+        working-directory: android
+        env:
+          KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+          PROPERTIES: ${{ secrets.SIGNING_PROPERTIES }}
+        run: |
+          umask 077
+          dir="$RUNNER_TEMP/signing"
+          mkdir "$dir"
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$dir/release.jks"
+          printf '%s\n' "$PROPERTIES" > "$dir/signing.properties"
+          ME_MOTE_SIGNING="$dir/signing.properties" ./gradlew --no-configuration-cache assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/me-mote.apk"
+
+      - name: Check the signature
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs "$RUNNER_TEMP/me-mote.apk" | tee /dev/stderr | grep -q "$CERT"
+
+      - name: Publish
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<END
+          Set up the laptop first with [these instructions](https://github.com/$GITHUB_REPOSITORY#install), then download \`me-mote.apk\` on the phone and open it. If the app is already installed from an earlier release, this updates it and keeps the pairing.
+
+          SHA-256 of the file: \`$(sha256sum "$RUNNER_TEMP/me-mote.apk" | cut -d' ' -f1)\`
+          END
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/me-mote.apk" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "me-mote ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
