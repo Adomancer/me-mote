@@ -32,9 +32,11 @@ It is the pocket companion to [me-shell](https://github.com/Adomancer/me-shell).
 
 <div align="center">
 
-<img src=".github/screenshots/remote.webp" width="300" alt="Remote page: a dot-matrix video timer, a dotted trackpad, a volume slider, and playback buttons">
+<img src=".github/screenshots/home.webp" width="280" alt="Home page: a dot-matrix clock over the laptop's wallpaper, a preview of the laptop screen, and buttons for Watch, Remote, Terminal, and Controls">
+&nbsp;&nbsp;
+<img src=".github/screenshots/remote.webp" width="280" alt="Remote page: a dot-matrix video timer, a dotted trackpad, a volume slider, and playback buttons">
 
-<sub>The Remote page, for controlling a video from bed</sub>
+<sub>The Home page, and the Remote page for controlling a video from bed</sub>
 
 </div>
 
