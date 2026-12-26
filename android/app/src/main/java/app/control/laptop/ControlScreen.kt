@@ -73,7 +73,7 @@ fun ControlScreen(onBack: () -> Unit, onError: (String) -> Unit, askNotification
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<Status?>(null) }
     var opening by remember { mutableStateOf(false) }
-    var watch by remember { mutableStateOf(WatchService.enabled(app)) }
+    var watch by remember(claude) { mutableStateOf(WatchService.enabled(app)) }
     // Yang sedang digeser: titik di atas berubah menjadi nilainya
     var live by remember { mutableStateOf<Pair<String, Int>?>(null) }
     val levels = remember { Channel<Pair<String, Int>>(Channel.CONFLATED) }

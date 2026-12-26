@@ -44,7 +44,7 @@ It is the pocket companion to [me-shell](https://github.com/Adomancer/me-shell).
 
 ### Optional: Claude Code
 
-Off by default, and the app shows no trace of it until you run `control claude on` on the laptop. It adds a page to start or resume Claude Code sessions, read them as a document, and approve or deny each action, plus notifications when Claude needs permission or finishes.
+Off by default, and the app shows no trace of it until you run `control claude on` on the laptop, or turn on **Claude on the phone** in me-shell under Settings → me-mote. It adds a page to start or resume Claude Code sessions, read them as a document, and approve or deny each action, plus notifications when Claude needs permission or finishes.
 
 ## How it works
 
