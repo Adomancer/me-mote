@@ -20,6 +20,11 @@ export function writeJson(name: string, value: unknown): void {
   renameSync(path + '.tmp', path)
 }
 
+/** Pilihan yang bisa diubah dari HP dan dari laptop. Daemon memantau file ini. */
+export interface State { remote: boolean; standby: boolean }
+export const readState = (): State => ({ remote: true, standby: false, ...readJson<Partial<State>>('state.json', {}) })
+export const saveState = (change: Partial<State>) => writeJson('state.json', { ...readState(), ...change })
+
 export const config = {
   port: 8765,
   name: hostname(),

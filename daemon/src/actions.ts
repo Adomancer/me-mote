@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { checkDir } from './claude.ts'
-import { config, readJson, writeJson } from './config.ts'
+import { config, readState, saveState } from './config.ts'
 import { focusWindow, run, windows } from './desktop.ts'
 import { OpError } from './protocol.ts'
 
@@ -16,26 +16,36 @@ export async function setAwake(on: boolean) {
 /** Menahan suspend otomatis dan suspend saat lid ditutup. Lock dan layar mati tetap berjalan. */
 export class Standby {
   private child?: ChildProcess
+  private changed: () => void
   get on() { return !!this.child }
 
-  restore() { if (readJson('state.json', { standby: false }).standby) this.hold() }
-  set(on: boolean) {
-    writeJson('state.json', { standby: on })
-    if (on) this.hold()
+  constructor(changed = () => {}) { this.changed = changed }
+
+  /** Ikuti pilihan tersimpan. Sambungan HP dimatikan: siaga tidak ada gunanya, jadi ikut dilepas. */
+  restore() {
+    const s = readState()
+    if (s.standby && s.remote) this.hold()
     else this.release()
+  }
+  set(on: boolean) {
+    saveState({ standby: on })
+    this.restore()
   }
   private hold() {
     if (this.child) return
     const c = spawn('systemd-inhibit', ['--what=sleep:handle-lid-switch', '--mode=block', '--who=me-mote', '--why=Siaga remote dari HP', 'sleep', 'infinity'],
       { stdio: ['ignore', 'ignore', 'inherit'] })
-    const gone = () => { if (this.child === c) this.child = undefined }
+    const gone = () => { if (this.child === c) { this.child = undefined; this.changed() } }
     c.on('exit', gone)
     c.on('error', gone)
     this.child = c
+    this.changed()
   }
   release() {
-    this.child?.kill()
+    if (!this.child) return
+    this.child.kill()
     this.child = undefined
+    this.changed()
   }
 }
 

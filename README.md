@@ -119,10 +119,15 @@ To try it over a cable without Tailscale, run `adb reverse tcp:8765 tcp:8765`, t
 
 | Command | What it does |
 | --- | --- |
+| `control status` | Show whether phones may connect, whether Siaga is on, and which phones are connected |
+| `control on`, `control off` | Allow or block phone connections. Phones stay paired. While off, Siaga stops holding off suspend |
+| `control standby on\|off` | Turn Siaga on or off from the laptop |
 | `control pair` | Show a pairing QR code. It works once and expires after 5 minutes |
 | `control devices` | List paired phones |
 | `control revoke <id\|all>` | Remove access. A connected phone in use is dropped within about 20 seconds |
 | `journalctl --user -u control-daemon -f` | Follow the log |
+
+With me-shell, the same switches are in the System panel and in Settings → me-mote. Lock, screen-off, and suspend times are in Settings → System.
 
 ## Configuration
 
@@ -153,7 +158,8 @@ The Claude page uses the Claude Code login on the laptop, for your own use only.
 ## Troubleshooting
 
 - **Laptop unreachable:** check that it is on, awake, and shows up in `tailscale status` on both sides.
-- **Laptop suspends by itself:** turn on Siaga. It also blocks suspending from the laptop itself.
+- **Laptop suspends by itself:** turn on Siaga. It also blocks suspending from the laptop itself, so turn it off when you want the laptop to sleep.
+- **Phone cannot connect but the laptop is on:** run `control status`. `control on` allows connections again.
 - **Screen stays black:** check the log. The encoder falls back from NVENC to software when NVENC fails.
 - **Sound stops and the video pauses while watching:** the phone was unreachable for 30 seconds. The laptop's speaker and brightness are put back at the same time.
 - **Mobile data runs out fast:** Watch uses up to 4.3 GB an hour on Tajam and 1.6 GB on Hemat.

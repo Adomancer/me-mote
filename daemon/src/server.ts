@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
+import { mkdirSync, renameSync, rmSync, watch, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { WebSocketServer, type WebSocket } from 'ws'
@@ -7,7 +8,7 @@ import { Audio } from './audio.ts'
 import { makeActions, Standby, status } from './actions.ts'
 import { listDevices, redeemPairing, verifyToken, type Device } from './auth.ts'
 import { Claude, type QueryFn, type Session } from './claude.ts'
-import { config } from './config.ts'
+import { config, configDir, readState } from './config.ts'
 import { focusWindow, windows } from './desktop.ts'
 import { Input } from './input.ts'
 import { CH_AUDIO, CH_TERM, CH_VIDEO, OpError, type Answer } from './protocol.ts'
@@ -84,8 +85,12 @@ class Client {
 
 export class Daemon {
   readonly claude: Claude
-  readonly standby = new Standby()
+  readonly standby = new Standby(() => this.publish())
   readonly nonton: Nonton
+  /** Boleh disambungi HP. Diatur dari laptop: `control on|off`. */
+  private remote = true
+  private statusFile?: string
+  private unfollow = () => {}
   private clients = new Set<Client>()
   private actions = makeActions(this.standby)
   private input = new Input()
@@ -110,6 +115,41 @@ export class Daemon {
     this.timers.push(setInterval(() => this.ping(), PING_EVERY))
   }
 
+  /** Terapkan state.json sekarang dan setiap kali berubah, dan tulis keadaan untuk me-shell ke `statusFile`. */
+  followState(statusFile?: string) {
+    this.statusFile = statusFile
+    mkdirSync(configDir, { recursive: true, mode: 0o700 })
+    const w = watch(configDir, (_, f) => { if (f === 'state.json') this.applyState() })
+    this.unfollow = () => w.close()
+    this.applyState()
+    this.publish()
+  }
+
+  private applyState() {
+    try {
+      const { remote } = readState()
+      if (remote !== this.remote) {
+        this.remote = remote
+        console.log(remote ? 'Sambungan HP dinyalakan' : 'Sambungan HP dimatikan dari laptop')
+        if (!remote) {
+          if (this.watcher) void this.endNonton(true)
+          for (const c of this.clients) c.ws.terminate()
+        }
+      }
+      this.standby.restore()
+      this.publish()
+    } catch (e) { console.error('state.json:', (e as Error).message) }
+  }
+
+  private publish() {
+    if (!this.statusFile) return
+    const phones = new Map([...this.clients].flatMap(c => (c.device ? [[c.device.id, c.device.name] as const] : [])))
+    try {
+      writeFileSync(this.statusFile + '.tmp', JSON.stringify({ ...readState(), remote: this.remote, holding: this.standby.on, phones: [...phones.values()] }), { mode: 0o600 })
+      renameSync(this.statusFile + '.tmp', this.statusFile)
+    } catch (e) { console.error('status:', (e as Error).message) }
+  }
+
   private broadcast(o: object) { for (const c of this.clients) if (c.device) c.json(o) }
 
   private ping() {
@@ -127,7 +167,7 @@ export class Daemon {
     const http = createServer((_, res) => { res.writeHead(404).end() })
     http.on('upgrade', (req: IncomingMessage, socket, head) => {
       // Browser selalu mengirim Origin; app tidak. Ini menutup akses dari halaman web di laptop.
-      if (req.headers.origin || req.url !== '/ws') return socket.destroy()
+      if (!this.remote || req.headers.origin || req.url !== '/ws') return socket.destroy()
       this.wss.handleUpgrade(req, socket, head, ws => this.accept(ws))
     })
     await new Promise<void>((ok, fail) => { http.once('error', fail); http.listen(port, host, ok) })
@@ -154,11 +194,14 @@ export class Daemon {
     clearTimeout(this.watcher?.timer)
     this.watcher = undefined
     this.unwatchLook()
+    this.unfollow()
     for (const c of this.clients) { c.stopAudio(); c.ws.terminate() }
     for (const s of this.servers.values()) s.close()
     this.claude.closeAll()
     this.input.stop()
     this.standby.release()
+    if (this.statusFile) rmSync(this.statusFile, { force: true })
+    this.statusFile = undefined
   }
 
   private accept(ws: WebSocket) {
@@ -170,6 +213,7 @@ export class Daemon {
     ws.on('close', () => {
       clearTimeout(timer)
       this.clients.delete(c)
+      this.publish()
       c.term?.close()
       this.stopScreen(c)
       c.stopAudio()
@@ -208,6 +252,7 @@ export class Daemon {
       return c.ws.close(4001, 'unauthorized')
     }
     c.json({ t: 'res', id: m.id, ok: true, data: { ...this.hello(c), token } })
+    this.publish()
   }
 
   private async reply(c: Client, m: Msg) {

@@ -1,9 +1,12 @@
 import { Phone, until, type Json } from './helpers.ts'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import type { QueryFn } from '../src/claude.ts'
 
+const { saveState } = await import('../src/config.ts')
 const auth = await import('../src/auth.ts')
 const { Daemon } = await import('../src/server.ts')
 
@@ -190,4 +193,25 @@ test('revoke langsung mencabut token', () => {
   assert.ok(auth.verifyToken(token))
   auth.revoke('all')
   assert.equal(auth.verifyToken(token), null)
+})
+
+test('laptop mematikan sambungan: HP diputus dan ditolak, pairing tetap, lalu bisa lagi', async () => {
+  const file = join(tmpdir(), `me-mote-test-${process.pid}.json`)
+  const read = (): Json => JSON.parse(readFileSync(file, 'utf8'))
+  const code = auth.createPairing()
+  const a = new Phone(port); await a.open()
+  token = (await a.call('pair', { code, name: 'HP saklar' })).data.token
+  daemon.followState(file)
+  assert.ok(read().phones.includes('HP saklar'))
+
+  saveState({ remote: false })
+  await until(() => a.closed)
+  await until(() => !read().remote && read().phones.length === 0)
+  await assert.rejects(new Phone(port).open())
+  assert.equal(auth.listDevices().length, 1)
+
+  saveState({ remote: true })
+  await until(() => read().remote)
+  await phone()
+  assert.deepEqual(read().phones, ['HP saklar'])
 })
